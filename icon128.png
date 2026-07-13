@@ -1,0 +1,192 @@
+// content.js — Key of Key v2
+// Detects login pages, shows a small corner chip
+
+(function () {
+  'use strict';
+
+  const HOST = window.location.hostname.replace(/^www\./, '');
+  let chipInjected = false;
+
+  function isLoginPage() {
+    const pwFields = document.querySelectorAll('input[type="password"]');
+    return pwFields.length > 0;
+  }
+
+  function getSiteName() {
+    const parts = HOST.split('.');
+    const name = parts.length >= 2 ? parts[parts.length - 2] : parts[0];
+    return name.charAt(0).toUpperCase() + name.slice(1);
+  }
+
+  function getStorageKey() {
+    return 'kok_accounts_' + HOST;
+  }
+
+  function injectStyles() {
+    if (document.getElementById('kok-chip-style')) return;
+    const s = document.createElement('style');
+    s.id = 'kok-chip-style';
+    s.textContent = `
+      @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&display=swap');
+
+      #kok-chip-wrap {
+        all: initial;
+        position: fixed;
+        bottom: 20px;
+        right: 20px;
+        z-index: 2147483647;
+        font-family: 'DM Mono', monospace;
+        animation: kok-fadein 0.3s ease;
+      }
+
+      @keyframes kok-fadein {
+        from { opacity: 0; transform: translateY(8px); }
+        to   { opacity: 1; transform: translateY(0); }
+      }
+
+      #kok-chip {
+        all: initial;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        background: #0c0c0b;
+        border: 1px solid #221f19;
+        border-radius: 4px;
+        padding: 12px 16px;
+        font-family: 'DM Mono', monospace;
+        box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+        min-width: 220px;
+        max-width: 300px;
+      }
+
+      #kok-chip-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #c9a24a;
+        flex-shrink: 0;
+        animation: kok-pulse 2.5s ease-in-out infinite;
+      }
+
+      @keyframes kok-pulse {
+        0%, 100% { opacity: 1; }
+        50%       { opacity: 0.4; }
+      }
+
+      #kok-chip-text {
+        flex: 1;
+        font-family: 'DM Mono', monospace;
+        font-size: 13px;
+        color: #f2ead9;
+        line-height: 1.5;
+      }
+
+      #kok-chip-text strong {
+        color: #c9a24a;
+        font-weight: 500;
+      }
+
+      #kok-chip-action {
+        font-family: 'DM Mono', monospace;
+        font-size: 10px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: #c9a24a;
+        cursor: pointer;
+        white-space: nowrap;
+        padding: 5px 9px;
+        border: 1px solid rgba(201,162,74,0.4);
+        border-radius: 2px;
+        transition: background 0.15s;
+      }
+
+      #kok-chip-action:hover {
+        background: rgba(201,162,74,0.1);
+      }
+
+      #kok-chip-close {
+        font-family: 'DM Mono', monospace;
+        font-size: 16px;
+        color: #444;
+        cursor: pointer;
+        line-height: 1;
+        padding: 2px 4px;
+        transition: color 0.15s;
+      }
+
+      #kok-chip-close:hover {
+        color: #888;
+      }
+    `;
+    document.head.appendChild(s);
+  }
+
+  function removeChip() {
+    const el = document.getElementById('kok-chip-wrap');
+    if (el) el.remove();
+  }
+
+  function showChip(hasKey) {
+    removeChip();
+    injectStyles();
+
+    const siteName = getSiteName();
+    const wrap = document.createElement('div');
+    wrap.id = 'kok-chip-wrap';
+
+    const chip = document.createElement('div');
+    chip.id = 'kok-chip';
+
+    chip.innerHTML = `
+      <div id="kok-chip-dot"></div>
+      <div id="kok-chip-text">
+        ${hasKey
+          ? `Key saved for <strong>${siteName}</strong>`
+          : `Create a Key for <strong>${siteName}</strong>?`
+        }
+      </div>
+      ${hasKey
+        ? `<div id="kok-chip-action">View</div>`
+        : `<div id="kok-chip-action">Create</div>`
+      }
+      <div id="kok-chip-close">✕</div>
+    `;
+
+    wrap.appendChild(chip);
+    document.body.appendChild(wrap);
+
+    document.getElementById('kok-chip-close').addEventListener('click', removeChip);
+    document.getElementById('kok-chip-action').addEventListener('click', () => {
+      removeChip();
+      // Signal background to open popup — user clicks action
+      chrome.runtime.sendMessage({ type: 'OPEN_POPUP', host: HOST, hasKey });
+    });
+  }
+
+  function init() {
+    if (chipInjected) return;
+    if (!isLoginPage()) return;
+    chipInjected = true;
+
+    const key = getStorageKey();
+    chrome.storage.local.get([key], (result) => {
+      const accounts = result[key];
+      const hasKey = accounts && accounts.length > 0;
+      showChip(hasKey);
+    });
+  }
+
+  // Run after page load
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => setTimeout(init, 600));
+  } else {
+    setTimeout(init, 600);
+  }
+
+  // Watch for SPA login forms appearing dynamically
+  const observer = new MutationObserver(() => {
+    if (!chipInjected && isLoginPage()) init();
+  });
+  observer.observe(document.body || document.documentElement, { childList: true, subtree: true });
+
+})();
